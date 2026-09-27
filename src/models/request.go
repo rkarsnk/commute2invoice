@@ -1,16 +1,7 @@
 package models
 
-// CreateFareEvidenceRequest は、区間登録ウィザード Step3 の確認・登録リクエスト型です。
+// CreateFareEvidenceRequest は、画像を添付せず運賃区間を登録するリクエスト型です。
 type CreateFareEvidenceRequest struct {
-	// Step1 でアップロードした一時的な画像ID
-	ImageID string `json:"imageId" binding:"required"`
-
-	// 画像のMIMEタイプ（例："image/png"）
-	ImageMime string `json:"imageMime" binding:"required"`
-
-	// Base64 エンコードされた画像バイナリ
-	ImageData string `json:"imageData" binding:"required"`
-
 	// 表示名
 	Label string `json:"label" binding:"required"`
 

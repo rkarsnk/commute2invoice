@@ -48,16 +48,6 @@ func (s *FareService) CreateFareEvidence(ctx context.Context, req *models.Create
 		}
 	}
 
-	// Base64 画像をデコード
-	imageData, err := base64.StdEncoding.DecodeString(req.ImageData)
-	if err != nil {
-		return 0, fmt.Errorf("failed to decode base64 image: %w", err)
-	}
-
-	if len(imageData) == 0 {
-		return 0, fmt.Errorf("validation error: image data is empty")
-	}
-
 	fare := &models.FareEvidence{
 		Label:         req.Label,
 		CompanyText:   req.CompanyText,
@@ -65,8 +55,8 @@ func (s *FareService) CreateFareEvidence(ctx context.Context, req *models.Create
 		ToText:        req.ToText,
 		FareOneway:    req.FareOneway,
 		FareRoundtrip: req.FareRoundtrip,
-		Image:         imageData,
-		ImageMime:     req.ImageMime,
+		Image:         []byte{},
+		ImageMime:     "",
 		ValidFrom:     req.ValidFrom,
 		ValidUntil:    req.ValidUntil,
 		CreatedAt:     time.Now().Format(time.RFC3339),

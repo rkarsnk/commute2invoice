@@ -27,8 +27,7 @@ docker compose down
 
 ## 開発時のローカル起動
 
-Go 1.21以降があれば、次のコマンドでローカル起動できます。PDF生成には
-`wkhtmltopdf` が必要なため、PDFを含む動作確認は上記のContainer環境で行ってください。
+Go 1.21以降に加えて、PDF生成用の`wkhtmltopdf`と明細書PDF結合用の`pdfunite`（Poppler）が必要です。両コマンドがない場合は、PDFを含む動作確認を上記のContainer環境で行ってください。
 
 ```sh
 go run ./src/cmd

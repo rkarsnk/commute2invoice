@@ -1,26 +1,19 @@
 package pdf
 
 import (
+	"bytes"
 	"context"
 	"testing"
-
-	"github.com/rkarsnk/commute2invoice/src/models"
 )
 
-func TestImageDataURI(t *testing.T) {
-	uri, err := imageDataURI(models.EvidenceImageInfo{
-		MimeType:    "image/png",
-		ImageBase64: "aW1hZ2U=",
-	})
+func TestMergeAttachmentsWithoutStatementsReturnsInvoiceUnchanged(t *testing.T) {
+	invoice := []byte("invoice-pdf")
+	merged, err := MergeAttachments(context.Background(), invoice, nil)
 	if err != nil {
-		t.Fatalf("create data URI: %v", err)
+		t.Fatalf("merge without statements: %v", err)
 	}
-	if string(uri) != "data:image/png;base64,aW1hZ2U=" {
-		t.Fatalf("unexpected data URI: %q", uri)
-	}
-
-	if _, err := imageDataURI(models.EvidenceImageInfo{MimeType: "text/html"}); err == nil {
-		t.Fatal("expected unsupported MIME type to be rejected")
+	if !bytes.Equal(merged, invoice) {
+		t.Fatalf("invoice changed without attachments: %q", merged)
 	}
 }
 

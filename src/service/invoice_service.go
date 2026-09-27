@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"encoding/base64"
 	"fmt"
 	"time"
 
@@ -53,7 +52,8 @@ func (s *InvoiceService) GetInvoicePreview(ctx context.Context, year int, month 
 	// 請求書行データを構築
 	var invoiceLines []models.InvoiceLineItem
 	var totalFare int
-	usedFareEvidenceIDs := make(map[int]bool)
+	statementCompanies := make([]string, 0)
+	seenCompanies := make(map[string]bool)
 
 	for _, trip := range trips {
 		fare, err := s.fareRepo.GetFareEvidenceByID(ctx, trip.FareEvidenceID)
@@ -73,23 +73,10 @@ func (s *InvoiceService) GetInvoicePreview(ctx context.Context, year int, month 
 		})
 
 		totalFare += tripFare
-		usedFareEvidenceIDs[trip.FareEvidenceID] = true
-	}
-
-	// 証跡画像を集約
-	var evidenceImages []models.EvidenceImageInfo
-
-	for fareEvidenceID := range usedFareEvidenceIDs {
-		imageBase64, mimeType, err := s.GetFareEvidenceImageAsBase64(ctx, fareEvidenceID)
-		if err != nil {
-			return nil, fmt.Errorf("failed to get fare evidence image: %w", err)
+		if !seenCompanies[fare.CompanyText] {
+			seenCompanies[fare.CompanyText] = true
+			statementCompanies = append(statementCompanies, fare.CompanyText)
 		}
-
-		evidenceImages = append(evidenceImages, models.EvidenceImageInfo{
-			FareEvidenceID: fareEvidenceID,
-			MimeType:       mimeType,
-			ImageBase64:    imageBase64,
-		})
 	}
 
 	// 既存の確定済み請求書があるか確認
@@ -103,19 +90,19 @@ func (s *InvoiceService) GetInvoicePreview(ctx context.Context, year int, month 
 	}
 
 	return &models.InvoicePreviewResponse{
-		Year:           year,
-		Month:          month,
-		BillingTarget:  billingTarget,
-		Status:         status,
-		ConfirmedAt:    confirmedAt,
-		InvoiceLines:   invoiceLines,
-		TotalFare:      totalFare,
-		EvidenceImages: evidenceImages,
+		Year:               year,
+		Month:              month,
+		BillingTarget:      billingTarget,
+		Status:             status,
+		ConfirmedAt:        confirmedAt,
+		InvoiceLines:       invoiceLines,
+		TotalFare:          totalFare,
+		StatementCompanies: statementCompanies,
 	}, nil
 }
 
 // ConfirmInvoice は、請求書を確定し、PDF を生成・保存します。
-func (s *InvoiceService) ConfirmInvoice(ctx context.Context, year int, month int, billingTarget string) (int, string, error) {
+func (s *InvoiceService) ConfirmInvoice(ctx context.Context, year int, month int, billingTarget string, statementPDFs [][]byte) (int, string, error) {
 	// バリデーション
 	if year < 2000 || year > 2100 {
 		return 0, "", fmt.Errorf("validation error: invalid year: %d", year)
@@ -140,6 +127,10 @@ func (s *InvoiceService) ConfirmInvoice(ctx context.Context, year int, month int
 	pdfData, err := pdf.Generate(ctx, preview)
 	if err != nil {
 		return 0, "", fmt.Errorf("failed to generate PDF: %w", err)
+	}
+	pdfData, err = pdf.MergeAttachments(ctx, pdfData, statementPDFs)
+	if err != nil {
+		return 0, "", fmt.Errorf("failed to append statement PDFs: %w", err)
 	}
 
 	// 既存の確定済み請求書があるか確認
@@ -206,19 +197,4 @@ func (s *InvoiceService) IsInvoiceConfirmed(ctx context.Context, year, month int
 		return false, nil
 	}
 	return true, nil
-}
-
-// GetFareEvidenceImageAsBase64 は、区間の画像をBase64エンコードして返します。
-func (s *InvoiceService) GetFareEvidenceImageAsBase64(ctx context.Context, id int) (string, string, error) {
-	if id <= 0 {
-		return "", "", fmt.Errorf("validation error: id must be > 0")
-	}
-
-	imageData, mimeType, err := s.fareRepo.GetFareEvidenceImage(ctx, id)
-	if err != nil {
-		return "", "", fmt.Errorf("failed to get fare evidence image: %w", err)
-	}
-
-	base64Image := base64.StdEncoding.EncodeToString(imageData)
-	return base64Image, mimeType, nil
 }

@@ -1,4 +1,4 @@
-// Package pdf は、請求書プレビューからPDFを生成します。
+// Package pdf は、請求書PDFの生成と結合を行います。
 package pdf
 
 import (
@@ -28,12 +28,9 @@ tfoot th { background: #ddd; } .evidence { page-break-before: always; }
 <table><thead><tr><th>利用日</th><th>鉄道会社</th><th>乗車駅</th><th>降車駅</th><th>運賃</th><th>交通費(往復)</th></tr></thead>
 <tbody>{{range .InvoiceLines}}<tr><td>{{.Date}}</td><td>{{.CompanyText}}</td><td>{{.FromText}}</td><td>{{.ToText}}</td><td class="number">{{.FareOneway}}円</td><td class="number">{{.Fare}}円</td></tr>{{end}}</tbody>
 <tfoot><tr><th colspan="5">合計</th><th class="number">{{.TotalFare}}円</th></tr></tfoot></table>
-{{if .EvidenceImages}}<section class="evidence"><h2>運賃証跡</h2>{{range .EvidenceImages}}<h3>証跡 #{{.FareEvidenceID}}</h3><img src="{{imageDataURI .}}" alt="運賃証跡 #{{.FareEvidenceID}}">{{end}}</section>{{end}}
 </body></html>`
 
-var parsedInvoiceTemplate = template.Must(template.New("invoice").Funcs(template.FuncMap{
-	"imageDataURI": imageDataURI,
-}).Parse(invoiceTemplate))
+var parsedInvoiceTemplate = template.Must(template.New("invoice").Parse(invoiceTemplate))
 
 // Generate は、請求書プレビューをA4 PDFバイナリに変換します。
 func Generate(ctx context.Context, preview *models.InvoicePreviewResponse) ([]byte, error) {
@@ -83,11 +80,75 @@ func Generate(ctx context.Context, preview *models.InvoicePreviewResponse) ([]by
 	return document, nil
 }
 
-func imageDataURI(image models.EvidenceImageInfo) (template.URL, error) {
-	switch image.MimeType {
-	case "image/png", "image/jpeg", "image/gif", "image/webp":
-		return template.URL("data:" + image.MimeType + ";base64," + image.ImageBase64), nil
-	default:
-		return "", fmt.Errorf("unsupported evidence image MIME type: %s", image.MimeType)
+// MergeAttachments は、請求書PDFの後ろに明細書PDFを指定順で結合します。
+// 元ファイルと結合結果は一時ファイルで処理し、呼び出し元には最終PDFだけを返します。
+func MergeAttachments(ctx context.Context, invoicePDF []byte, statements [][]byte) ([]byte, error) {
+	if len(statements) == 0 {
+		return invoicePDF, nil
 	}
+	if len(invoicePDF) == 0 {
+		return nil, fmt.Errorf("invoice PDF is empty")
+	}
+
+	tempPaths := make([]string, 0, len(statements)+2)
+	defer func() {
+		for _, path := range tempPaths {
+			_ = os.Remove(path)
+		}
+	}()
+
+	inputPaths := make([]string, 0, len(statements)+1)
+	for _, document := range append([][]byte{invoicePDF}, statements...) {
+		path, err := writeTempPDF(document)
+		if err != nil {
+			return nil, err
+		}
+		tempPaths = append(tempPaths, path)
+		inputPaths = append(inputPaths, path)
+	}
+
+	output, err := os.CreateTemp("", "commute2invoice-merged-*.pdf")
+	if err != nil {
+		return nil, fmt.Errorf("failed to create temporary merged PDF: %w", err)
+	}
+	outputPath := output.Name()
+	tempPaths = append(tempPaths, outputPath)
+	if err := output.Close(); err != nil {
+		return nil, fmt.Errorf("failed to close temporary merged PDF: %w", err)
+	}
+
+	args := append(inputPaths, outputPath)
+	command := exec.CommandContext(ctx, "pdfunite", args...)
+	var stderr bytes.Buffer
+	command.Stderr = &stderr
+	if err := command.Run(); err != nil {
+		return nil, fmt.Errorf("failed to merge statement PDFs: %w: %s", err, stderr.String())
+	}
+
+	merged, err := os.ReadFile(outputPath)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read merged PDF: %w", err)
+	}
+	if len(merged) == 0 {
+		return nil, fmt.Errorf("PDF merger produced an empty document")
+	}
+	return merged, nil
+}
+
+func writeTempPDF(document []byte) (string, error) {
+	file, err := os.CreateTemp("", "commute2invoice-input-*.pdf")
+	if err != nil {
+		return "", fmt.Errorf("failed to create temporary input PDF: %w", err)
+	}
+	path := file.Name()
+	if _, err := file.Write(document); err != nil {
+		_ = file.Close()
+		_ = os.Remove(path)
+		return "", fmt.Errorf("failed to write temporary input PDF: %w", err)
+	}
+	if err := file.Close(); err != nil {
+		_ = os.Remove(path)
+		return "", fmt.Errorf("failed to close temporary input PDF: %w", err)
+	}
+	return path, nil
 }

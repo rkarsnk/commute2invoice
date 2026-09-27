@@ -32,7 +32,7 @@ FROM debian:bookworm-slim
 # curl: ヘルスチェック用
 # ca-certificates: HTTPS通信用
 RUN apt-get update \
-  && apt-get install --no-install-recommends -y ca-certificates curl fontconfig fonts-noto-cjk wkhtmltopdf \
+  && apt-get install --no-install-recommends -y ca-certificates curl fontconfig fonts-noto-cjk poppler-utils wkhtmltopdf \
   && rm -rf /var/lib/apt/lists/*
 
 # 日本語フォント（Noto Sans JP）をインストール

@@ -27,10 +27,10 @@ type FareEvidence struct {
 	// Go では nullable 型は *int で表現します
 	FareRoundtrip *int `json:"fareRoundtrip,omitempty"`
 
-	// 証跡画像バイナリ
-	Image []byte `json:"-"` // JSONレスポンスでは送らない（フロントで別途取得）
+	// 過去データ互換用。新規登録では空データを設定します。
+	Image []byte `json:"-"`
 
-	// 画像の MIME type（例："image/png"）
+	// 過去データ互換用の画像MIME type。新規登録では空文字列です。
 	ImageMime string `json:"imageMime"`
 
 	// 有効開始日付（'YYYY-MM-DD' 形式）

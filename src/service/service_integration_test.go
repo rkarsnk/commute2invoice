@@ -3,7 +3,6 @@ package service_test
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"strings"
 	"testing"
 
@@ -43,13 +42,10 @@ func newTestServices(t *testing.T) testServices {
 	}
 }
 
-func createFare(t *testing.T, fares *service.FareService, validFrom string, validUntil *string, oneWay int, roundTrip *int, image []byte) int {
+func createFare(t *testing.T, fares *service.FareService, validFrom string, validUntil *string, oneWay int, roundTrip *int) int {
 	t.Helper()
 
 	id, err := fares.CreateFareEvidence(context.Background(), &models.CreateFareEvidenceRequest{
-		ImageID:       "test-image",
-		ImageMime:     "image/png",
-		ImageData:     base64.StdEncoding.EncodeToString(image),
 		Label:         "Test route",
 		CompanyText:   "Test Railway",
 		FromText:      "Origin",
@@ -63,6 +59,18 @@ func createFare(t *testing.T, fares *service.FareService, validFrom string, vali
 		t.Fatalf("create fare evidence: %v", err)
 	}
 	return id
+}
+
+func TestCreateFareEvidenceDoesNotRequireImage(t *testing.T) {
+	s := newTestServices(t)
+	fareID := createFare(t, s.fares, "2024-01-01", nil, 100, nil)
+	fare, err := s.fares.GetFareEvidenceByID(context.Background(), fareID)
+	if err != nil {
+		t.Fatalf("get registered fare evidence: %v", err)
+	}
+	if len(fare.Image) != 0 || fare.ImageMime != "" {
+		t.Fatalf("new fare evidence should leave legacy image fields empty: %#v", fare)
+	}
 }
 
 func createTrip(t *testing.T, trips *service.TripService, date string, fareID int, roundTrip bool, billingTarget string) int {
@@ -82,7 +90,7 @@ func createTrip(t *testing.T, trips *service.TripService, date string, fareID in
 func TestUpdateFareEvidenceValidityRejectsDateBeforeStartAndPersistsBoundary(t *testing.T) {
 	s := newTestServices(t)
 	ctx := context.Background()
-	fareID := createFare(t, s.fares, "2024-04-01", nil, 100, nil, []byte("fare-image"))
+	fareID := createFare(t, s.fares, "2024-04-01", nil, 100, nil)
 
 	invalidUntil := "2024-03-31"
 	err := s.fares.UpdateFareEvidenceValidity(ctx, fareID, &invalidUntil)
@@ -121,7 +129,7 @@ func TestUpdateFareEvidenceValidityRejectsDateBeforeStartAndPersistsBoundary(t *
 func TestDeleteFareEvidenceRejectsReferencedTrip(t *testing.T) {
 	s := newTestServices(t)
 	ctx := context.Background()
-	fareID := createFare(t, s.fares, "2024-01-01", nil, 100, nil, []byte("fare-image"))
+	fareID := createFare(t, s.fares, "2024-01-01", nil, 100, nil)
 	tripID := createTrip(t, s.trips, "2024-04-01", fareID, false, "自社")
 
 	err := s.fares.DeleteFareEvidence(ctx, fareID)
@@ -143,7 +151,7 @@ func TestDeleteFareEvidenceRejectsReferencedTrip(t *testing.T) {
 func TestGetCalendarDaysAggregatesEveryDayInLeapMonth(t *testing.T) {
 	s := newTestServices(t)
 	ctx := context.Background()
-	fareID := createFare(t, s.fares, "2024-01-01", nil, 100, nil, []byte("fare-image"))
+	fareID := createFare(t, s.fares, "2024-01-01", nil, 100, nil)
 	createTrip(t, s.trips, "2024-02-01", fareID, false, "自社")
 	createTrip(t, s.trips, "2024-02-01", fareID, true, "客先")
 	createTrip(t, s.trips, "2024-02-29", fareID, false, "自社")
@@ -167,7 +175,7 @@ func TestGetCalendarDaysAggregatesEveryDayInLeapMonth(t *testing.T) {
 func TestUpdateTripChangesOnlyEditableFields(t *testing.T) {
 	s := newTestServices(t)
 	ctx := context.Background()
-	fareID := createFare(t, s.fares, "2024-01-01", nil, 100, nil, []byte("fare-image"))
+	fareID := createFare(t, s.fares, "2024-01-01", nil, 100, nil)
 	tripID := createTrip(t, s.trips, "2024-02-29", fareID, false, "自社")
 
 	if err := s.trips.UpdateTrip(ctx, tripID, &models.UpdateTripRequest{
@@ -198,8 +206,8 @@ func TestInvoicePreviewAndStoredPDFSnapshot(t *testing.T) {
 	s := newTestServices(t)
 	ctx := context.Background()
 	roundTripFare := 175
-	firstFareID := createFare(t, s.fares, "2024-01-01", nil, 100, &roundTripFare, []byte("first-image"))
-	secondFareID := createFare(t, s.fares, "2024-01-01", nil, 200, nil, []byte("second-image"))
+	firstFareID := createFare(t, s.fares, "2024-01-01", nil, 100, &roundTripFare)
+	secondFareID := createFare(t, s.fares, "2024-01-01", nil, 200, nil)
 	createTrip(t, s.trips, "2024-04-02", firstFareID, true, "自社")
 	createTrip(t, s.trips, "2024-04-03", secondFareID, false, "自社")
 	createTrip(t, s.trips, "2024-04-04", firstFareID, false, "客先")
@@ -212,16 +220,8 @@ func TestInvoicePreviewAndStoredPDFSnapshot(t *testing.T) {
 	if preview.Status != "draft" || len(preview.InvoiceLines) != 2 || preview.TotalFare != 375 {
 		t.Fatalf("unexpected invoice preview: %#v", preview)
 	}
-	if len(preview.EvidenceImages) != 2 {
-		t.Fatalf("expected images for two used fares, got %#v", preview.EvidenceImages)
-	}
-	images := make(map[int]string, len(preview.EvidenceImages))
-	for _, image := range preview.EvidenceImages {
-		images[image.FareEvidenceID] = image.ImageBase64
-	}
-	if images[firstFareID] != base64.StdEncoding.EncodeToString([]byte("first-image")) ||
-		images[secondFareID] != base64.StdEncoding.EncodeToString([]byte("second-image")) {
-		t.Fatalf("preview evidence images do not match stored images: %#v", images)
+	if len(preview.StatementCompanies) != 1 || preview.StatementCompanies[0] != "Test Railway" {
+		t.Fatalf("expected one distinct statement company, got %#v", preview.StatementCompanies)
 	}
 
 	pdfSnapshot := []byte("%PDF-test-snapshot")

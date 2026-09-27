@@ -122,20 +122,8 @@ type InvoicePreviewResponse struct {
 	// 合計交通費
 	TotalFare int `json:"totalFare"`
 
-	// 使用している証跡画像一覧
-	EvidenceImages []EvidenceImageInfo `json:"evidenceImages"`
-}
-
-// EvidenceImageInfo は、請求書に添付する証跡画像情報です。
-type EvidenceImageInfo struct {
-	// FareEvidence の ID
-	FareEvidenceID int `json:"fareEvidenceId"`
-
-	// 画像のMIMEタイプ
-	MimeType string `json:"mimeType"`
-
-	// Base64 エンコードされた画像バイナリ
-	ImageBase64 string `json:"imageBase64"`
+	// 利用実績に含まれる交通会社名（明細書添付の参考情報）
+	StatementCompanies []string `json:"statementCompanies"`
 }
 
 // ConfirmInvoiceResponse は、請求書確定レスポンス型です。

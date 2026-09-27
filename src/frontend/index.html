@@ -233,6 +233,19 @@
           </div>
 
           <!-- 確定ボタン -->
+          <div class="mt-6 border-t pt-4">
+            <label class="flex items-center gap-2 text-sm font-medium">
+              <input type="checkbox" id="include-statements" class="h-4 w-4" />
+              交通会社ポータルの明細書PDFを添付する
+            </label>
+            <div id="statement-upload-panel" class="mt-3 hidden space-y-3">
+              <label for="statement-files" class="block text-sm text-gray-700">明細書PDF（複数選択可）</label>
+              <input type="file" id="statement-files" accept="application/pdf,.pdf" multiple class="block w-full rounded border p-2" />
+              <ul id="statement-file-list" class="space-y-2" aria-live="polite"></ul>
+            </div>
+          </div>
+
+          <!-- 確定ボタン -->
           <div class="mt-6 flex gap-2">
             <button
               onclick="confirmInvoice()"
@@ -256,19 +269,7 @@
           <h3 id="fare-form-title" class="text-lg font-bold mb-4">運賃区間情報を登録</h3>
 
           <form id="fare-form" onsubmit="showFareConfirmation(event)" class="space-y-4" autocomplete="off">
-            <!-- ステップ1: 画像アップロード -->
-            <div>
-              <label class="block text-sm font-medium text-gray-700">証跡画像</label>
-              <input
-                type="file"
-                id="fare-image"
-                accept="image/*"
-                class="mt-1 p-2 border rounded w-full"
-              />
-              <div id="fare-image-preview" class="mt-2 max-w-xs"></div>
-            </div>
-
-            <!-- ステップ2: 情報入力 -->
+            <!-- ステップ1: 情報入力 -->
             <div class="grid grid-cols-2 gap-4">
               <div>
                 <label class="block text-sm font-medium text-gray-700">ラベル</label>
@@ -369,7 +370,7 @@
               </div>
             </div>
 
-            <!-- ステップ3: 確認・送信 -->
+            <!-- ステップ2: 確認・送信 -->
             <button type="submit" class="w-full bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700 font-medium">登録内容を確認</button>
           </form>
 
@@ -401,6 +402,7 @@
     let selectedDate = null;
     let currentInvoicePreview = null;
     let currentCalendar = null;
+    let selectedStatementFiles = [];
 
     const errorMessages = {
       MISSING_PARAM: '必要な入力項目が不足しています。',
@@ -411,6 +413,8 @@
       DELETE_FAILED: '削除できませんでした。もう一度お試しください。',
       PREVIEW_FAILED: '請求書プレビューを表示できませんでした。',
       CONFIRM_FAILED: '請求書を確定できませんでした。利用実績が登録されているか確認してください。',
+      INVALID_STATEMENTS: '明細書添付の設定と選択ファイルを確認してください。',
+      INVALID_FILE: '添付できるのは有効なPDFファイルのみです。',
       NOT_FOUND: '指定されたデータは見つかりませんでした。',
     };
 
@@ -610,8 +614,9 @@
         currentInvoicePreview = preview;
         const invoiceLines = Array.isArray(preview.invoiceLines) ? preview.invoiceLines : [];
         const rows = invoiceLines.map((line) => `<tr class="border-b border-gray-200"><td class="p-2">${line.date}</td><td class="p-2">${line.companyText}</td><td class="p-2">${line.fromText}</td><td class="p-2">${line.toText}</td><td class="p-2 text-right">${line.fareOneway.toLocaleString()}円</td><td class="p-2 text-right">${line.fare.toLocaleString()}円</td></tr>`).join('');
+        const statementCompanies = (preview.statementCompanies || []).map(escapeHTML).join('、');
         document.getElementById('invoice-preview').innerHTML = invoiceLines.length
-          ? `<div class="flex items-center justify-between"><h3 class="text-lg font-bold">${year}年${month}月 ${billingTarget}精算</h3><span class="rounded px-2 py-1 text-sm ${preview.status === 'confirmed' ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800'}">${preview.status === 'confirmed' ? `確定済み: ${preview.confirmedAt}` : '未確定プレビュー'}</span></div><div class="overflow-x-auto"><table class="mt-4 w-full border border-gray-300 border-collapse text-sm"><thead class="bg-gray-100"><tr><th class="border border-gray-300 p-2 text-left">利用日</th><th class="border border-gray-300 p-2 text-left">鉄道会社</th><th class="border border-gray-300 p-2 text-left">乗車駅</th><th class="border border-gray-300 p-2 text-left">降車駅</th><th class="border border-gray-300 p-2 text-right">片道運賃</th><th class="border border-gray-300 p-2 text-right">交通費</th></tr></thead><tbody>${rows}</tbody><tfoot class="bg-gray-100 font-bold"><tr><th class="p-2 text-right" colspan="5">合計</th><th class="p-2 text-right">${preview.totalFare.toLocaleString()}円</th></tr></tfoot></table></div>`
+          ? `<div class="flex items-center justify-between"><h3 class="text-lg font-bold">${year}年${month}月 ${billingTarget}精算</h3><span class="rounded px-2 py-1 text-sm ${preview.status === 'confirmed' ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800'}">${preview.status === 'confirmed' ? `確定済み: ${preview.confirmedAt}` : '未確定プレビュー'}</span></div><p class="mt-2 text-sm text-gray-600">利用会社: ${statementCompanies || 'なし'}</p><div class="overflow-x-auto"><table class="mt-4 w-full border border-gray-300 border-collapse text-sm"><thead class="bg-gray-100"><tr><th class="border border-gray-300 p-2 text-left">利用日</th><th class="border border-gray-300 p-2 text-left">鉄道会社</th><th class="border border-gray-300 p-2 text-left">乗車駅</th><th class="border border-gray-300 p-2 text-left">降車駅</th><th class="border border-gray-300 p-2 text-right">片道運賃</th><th class="border border-gray-300 p-2 text-right">交通費</th></tr></thead><tbody>${rows}</tbody><tfoot class="bg-gray-100 font-bold"><tr><th class="p-2 text-right" colspan="5">合計</th><th class="p-2 text-right">${preview.totalFare.toLocaleString()}円</th></tr></tfoot></table></div>`
           : '<p class="text-gray-500">対象データがありません。</p>';
       } catch (error) {
         document.getElementById('invoice-preview').innerHTML = `<p class="text-red-600">${showError(error)}</p>`;
@@ -624,16 +629,29 @@
       const month = document.getElementById('invoice-month').value;
       const billingTarget = document.getElementById('invoice-billing-target').value;
 
+      const includeStatements = document.getElementById('include-statements').checked;
+      if (includeStatements && selectedStatementFiles.length === 0) {
+        alert('添付する明細書PDFを選択してください。');
+        return;
+      }
+
       if (currentInvoicePreview?.status === 'confirmed' &&
         !window.confirm(`前回確定分（${currentInvoicePreview.confirmedAt}）を上書きして再生成します。よろしいですか？`)) {
         return;
       }
 
       try {
+        const formData = new FormData();
+        formData.append('year', year);
+        formData.append('month', month);
+        formData.append('billingTarget', billingTarget);
+        formData.append('includeStatements', String(includeStatements));
+        if (includeStatements) {
+          selectedStatementFiles.forEach((file) => formData.append('statements[]', file, file.name));
+        }
         const response = await apiFetch('/invoices/confirm', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ year: Number(year), month: Number(month), billingTarget }),
+          body: formData,
         });
         const invoice = await response.json();
         alert(`請求書を確定しました: ${invoice.confirmedAt}`);
@@ -706,24 +724,47 @@
       }
     }
 
+    function renderStatementFiles() {
+      const list = document.getElementById('statement-file-list');
+      list.replaceChildren();
+      selectedStatementFiles.forEach((file, index) => {
+        const item = document.createElement('li');
+        item.className = 'flex items-center justify-between gap-3 rounded border border-gray-200 px-3 py-2 text-sm';
+        const name = document.createElement('span');
+        name.className = 'min-w-0 truncate';
+        name.textContent = file.name;
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'shrink-0 text-red-700 underline';
+        remove.textContent = '削除';
+        remove.setAttribute('aria-label', `${file.name}を添付から削除`);
+        remove.addEventListener('click', () => {
+          selectedStatementFiles.splice(index, 1);
+          renderStatementFiles();
+        });
+        item.append(name, remove);
+        list.append(item);
+      });
+    }
+
+    function resetStatementSelection() {
+      selectedStatementFiles = [];
+      document.getElementById('include-statements').checked = false;
+      document.getElementById('statement-files').value = '';
+      document.getElementById('statement-upload-panel').classList.add('hidden');
+      renderStatementFiles();
+    }
+
     // 運賃区間を追加
     function showFareConfirmation(event) {
       event.preventDefault();
-      const file = document.getElementById('fare-image').files[0];
-      if (!file) {
-        alert('証跡画像を選択してください。');
-        return;
-      }
-      const preview = document.querySelector('#fare-image-preview img');
-      const imagePreview = preview ? `<img src="${preview.src}" alt="証跡画像プレビュー" class="mb-4 max-h-64 rounded">` : '';
-      document.getElementById('fare-confirmation-details').innerHTML = `${imagePreview}<dl class="grid grid-cols-2 gap-2 text-sm"><dt>ラベル</dt><dd>${document.getElementById('fare-label').value}</dd><dt>事業者</dt><dd>${document.getElementById('fare-company').value}</dd><dt>経路</dt><dd>${document.getElementById('fare-from').value} - ${document.getElementById('fare-to').value}</dd><dt>片道運賃</dt><dd>${document.getElementById('fare-oneway').value}円</dd><dt>往復運賃</dt><dd>${document.getElementById('fare-roundtrip').value || '片道の2倍'}</dd><dt>有効期間</dt><dd>${document.getElementById('fare-valid-from').value} - ${document.getElementById('fare-valid-until').value || '終了日なし'}</dd></dl>`;
+      document.getElementById('fare-confirmation-details').innerHTML = `<dl class="grid grid-cols-2 gap-2 text-sm"><dt>ラベル</dt><dd>${escapeHTML(document.getElementById('fare-label').value)}</dd><dt>事業者</dt><dd>${escapeHTML(document.getElementById('fare-company').value)}</dd><dt>経路</dt><dd>${escapeHTML(document.getElementById('fare-from').value)} - ${escapeHTML(document.getElementById('fare-to').value)}</dd><dt>片道運賃</dt><dd>${escapeHTML(document.getElementById('fare-oneway').value)}円</dd><dt>往復運賃</dt><dd>${escapeHTML(document.getElementById('fare-roundtrip').value || '片道の2倍')}</dd><dt>有効期間</dt><dd>${escapeHTML(document.getElementById('fare-valid-from').value)} - ${escapeHTML(document.getElementById('fare-valid-until').value || '終了日なし')}</dd></dl>`;
       document.getElementById('fare-confirm-dialog').showModal();
     }
 
     async function addFareEvidence() {
       document.getElementById('fare-confirm-dialog').close();
 
-      const fileInput = document.getElementById('fare-image');
       const label = document.getElementById('fare-label').value;
       const company = document.getElementById('fare-company').value;
       const from = document.getElementById('fare-from').value;
@@ -735,69 +776,48 @@
       const validFrom = document.getElementById('fare-valid-from').value;
       const validUntil = document.getElementById('fare-valid-until').value || null;
 
-      const files = fileInput?.files;
-      if (!files || files.length === 0) {
-        alert('証跡画像を選択してください。');
-        return;
+      try {
+        await apiFetch('/setup/fare-evidence', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            label,
+            companyText: company,
+            fromText: from,
+            toText: to,
+            fareOneway: oneway,
+            fareRoundtrip: roundtrip,
+            validFrom,
+            validUntil,
+          }),
+        });
+        document.getElementById('fare-form').reset();
+        await loadFareEvidences();
+        alert('運賃区間を登録しました。');
+      } catch (error) {
+        alert(showError(error));
       }
-
-      const file = files[0];
-      const reader = new FileReader();
-
-      reader.onload = async function (e) {
-        const imageBase64 = e.target.result.split(',')[1];
-
-        try {
-          await apiFetch('/setup/fare-evidence', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              imageId: file.name,
-              imageMime: file.type,
-              imageData: imageBase64,
-              label,
-              companyText: company,
-              fromText: from,
-              toText: to,
-              fareOneway: oneway,
-              fareRoundtrip: roundtrip,
-              validFrom,
-              validUntil,
-            }),
-          });
-          document.getElementById('fare-form').reset();
-          document.getElementById('fare-image-preview').innerHTML = '';
-          await loadFareEvidences();
-          alert('運賃区間を登録しました。');
-        } catch (error) {
-          alert(showError(error));
-        }
-      };
-
-      reader.readAsDataURL(file);
     }
-
-
-    // 画像プレビュー
-    document.getElementById('fare-image').addEventListener('change', function (event) {
-      const file = event.target.files[0];
-      if (file) {
-        const reader = new FileReader();
-        reader.onload = function (e) {
-          const img = document.createElement('img');
-          img.src = e.target.result;
-          img.style.maxWidth = '200px';
-          img.style.borderRadius = '0.375rem';
-          img.style.marginTop = '0.5rem';
-          document.getElementById('fare-image-preview').innerHTML = '';
-          document.getElementById('fare-image-preview').appendChild(img);
-        };
-        reader.readAsDataURL(file);
-      }
-    });
 
     // 初期化
     document.addEventListener('DOMContentLoaded', function () {
+      document.getElementById('include-statements').addEventListener('change', (event) => {
+        const panel = document.getElementById('statement-upload-panel');
+        panel.classList.toggle('hidden', !event.currentTarget.checked);
+        if (!event.currentTarget.checked) {
+          selectedStatementFiles = [];
+          document.getElementById('statement-files').value = '';
+          renderStatementFiles();
+        }
+      });
+      document.getElementById('statement-files').addEventListener('change', (event) => {
+        selectedStatementFiles.push(...Array.from(event.currentTarget.files));
+        event.currentTarget.value = '';
+        renderStatementFiles();
+      });
+      for (const id of ['invoice-year', 'invoice-month', 'invoice-billing-target']) {
+        document.getElementById(id).addEventListener('change', resetStatementSelection);
+      }
       const currentYear = new Date().getFullYear();
       for (const id of ['calendar-year', 'invoice-year']) {
         const select = document.getElementById(id);

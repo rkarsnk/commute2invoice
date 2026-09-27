@@ -1,7 +1,9 @@
 package handler
 
 import (
+	"bytes"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 
@@ -9,6 +11,8 @@ import (
 	"github.com/rkarsnk/commute2invoice/src/models"
 	"github.com/rkarsnk/commute2invoice/src/service"
 )
+
+const maxInvoiceUploadBytes = 50 << 20
 
 // InvoiceHandler は、請求書に関する HTTP エンドポイントを処理します。
 type InvoiceHandler struct {
@@ -68,17 +72,79 @@ func (h *InvoiceHandler) GetInvoicePreview(c *gin.Context) {
 // ConfirmInvoice は、請求書を確定するエンドポイント。
 // POST /invoices/confirm
 func (h *InvoiceHandler) ConfirmInvoice(c *gin.Context) {
-	var req models.ConfirmInvoiceRequest
-
-	if err := c.BindJSON(&req); err != nil {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxInvoiceUploadBytes)
+	if err := c.Request.ParseMultipartForm(8 << 20); err != nil {
+		if c.Request.MultipartForm != nil {
+			_ = c.Request.MultipartForm.RemoveAll()
+		}
 		c.JSON(http.StatusBadRequest, models.ErrorResponse{
-			Error: "Invalid request format",
+			Error: "Invalid multipart request",
 			Code:  "INVALID_REQUEST",
 		})
 		return
 	}
+	if c.Request.MultipartForm != nil {
+		defer c.Request.MultipartForm.RemoveAll()
+	}
 
-	id, generatedAt, err := h.service.ConfirmInvoice(c.Request.Context(), req.Year, req.Month, req.BillingTarget)
+	year, err := strconv.Atoi(c.PostForm("year"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, models.ErrorResponse{Error: "Invalid year format", Code: "INVALID_PARAM"})
+		return
+	}
+	month, err := strconv.Atoi(c.PostForm("month"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, models.ErrorResponse{Error: "Invalid month format", Code: "INVALID_PARAM"})
+		return
+	}
+	billingTarget := c.PostForm("billingTarget")
+	if billingTarget == "" {
+		c.JSON(http.StatusBadRequest, models.ErrorResponse{Error: "billingTarget is required", Code: "MISSING_PARAM"})
+		return
+	}
+	includeStatements, err := strconv.ParseBool(c.PostForm("includeStatements"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, models.ErrorResponse{Error: "includeStatements must be true or false", Code: "INVALID_PARAM"})
+		return
+	}
+
+	var statementPDFs [][]byte
+	if c.Request.MultipartForm != nil {
+		for _, field := range []string{"statements[]", "statements"} {
+			for _, header := range c.Request.MultipartForm.File[field] {
+				file, err := header.Open()
+				if err != nil {
+					c.JSON(http.StatusBadRequest, models.ErrorResponse{Error: "Could not read statement PDF", Code: "INVALID_FILE"})
+					return
+				}
+				contents, readErr := io.ReadAll(file)
+				closeErr := file.Close()
+				if readErr != nil || closeErr != nil {
+					c.JSON(http.StatusBadRequest, models.ErrorResponse{Error: "Could not read statement PDF", Code: "INVALID_FILE"})
+					return
+				}
+				headerLength := len(contents)
+				if headerLength > 1024 {
+					headerLength = 1024
+				}
+				if !bytes.Contains(contents[:headerLength], []byte("%PDF-")) {
+					c.JSON(http.StatusBadRequest, models.ErrorResponse{Error: "Statement file is not a PDF", Code: "INVALID_FILE"})
+					return
+				}
+				statementPDFs = append(statementPDFs, contents)
+			}
+		}
+	}
+
+	if includeStatements != (len(statementPDFs) > 0) {
+		c.JSON(http.StatusBadRequest, models.ErrorResponse{
+			Error: "Attach at least one PDF when enabled, and no files when disabled",
+			Code:  "INVALID_STATEMENTS",
+		})
+		return
+	}
+
+	id, generatedAt, err := h.service.ConfirmInvoice(c.Request.Context(), year, month, billingTarget, statementPDFs)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, models.ErrorResponse{
 			Error: err.Error(),
@@ -90,7 +156,7 @@ func (h *InvoiceHandler) ConfirmInvoice(c *gin.Context) {
 	c.JSON(http.StatusOK, models.ConfirmInvoiceResponse{
 		ID:          id,
 		ConfirmedAt: generatedAt,
-		PDFURL:      fmt.Sprintf("/invoices/%d/%d/%s/pdf", req.Year, req.Month, req.BillingTarget),
+		PDFURL:      fmt.Sprintf("/invoices/%d/%d/%s/pdf", year, month, billingTarget),
 	})
 }
 
