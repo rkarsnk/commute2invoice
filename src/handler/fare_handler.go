@@ -4,6 +4,7 @@ package handler
 import (
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/rkarsnk/commute2invoice/src/models"
@@ -85,8 +86,15 @@ func (h *FareHandler) ListAllFareEvidences(c *gin.Context) {
 		return
 	}
 
+	// 画面表示用に、サーバー側の今日（Asia/Tokyo）を基準として有効／終了に分類する。
+	today := service.TodayInTokyo(time.Now())
+	active, ended := service.GroupFareEvidenceByStatus(fares, today)
+
 	c.JSON(http.StatusOK, gin.H{
-		"fare_evidences": fares,
+		"fare_evidences":        fares,
+		"active_fare_evidences": active,
+		"ended_fare_evidences":  ended,
+		"today":                 today,
 	})
 }
 

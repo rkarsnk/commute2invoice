@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"sort"
 	"time"
 
 	"github.com/rkarsnk/commute2invoice/src/models"
@@ -106,6 +107,41 @@ func (s *FareService) ListAllFareEvidence(ctx context.Context) ([]*models.FareEv
 	}
 
 	return fares, nil
+}
+
+// jst は日付判定の基準とする Asia/Tokyo のタイムゾーンです。
+// 日本は夏時間がないため、tzdata の有無に依存しない固定オフセットで表現します。
+var jst = time.FixedZone("Asia/Tokyo", 9*60*60)
+
+// TodayInTokyo は、指定時刻を Asia/Tokyo に変換した日付を 'YYYY-MM-DD' 形式で返します。
+func TodayInTokyo(now time.Time) string {
+	return now.In(jst).Format("2006-01-02")
+}
+
+// GroupFareEvidenceByStatus は、区間を有効なもの（終了日なし、または終了日が today 以降）と
+// 終了したもの（終了日が today より前）に分け、それぞれ有効開始日の新しい順に並べます。
+// 有効開始日が同じ場合は ID の大きい（新しく登録された）順です。
+func GroupFareEvidenceByStatus(fares []*models.FareEvidence, today string) (active, ended []*models.FareEvidence) {
+	active = []*models.FareEvidence{}
+	ended = []*models.FareEvidence{}
+	for _, fare := range fares {
+		if fare.ValidUntil != nil && *fare.ValidUntil < today {
+			ended = append(ended, fare)
+		} else {
+			active = append(active, fare)
+		}
+	}
+	byValidFromDesc := func(list []*models.FareEvidence) {
+		sort.SliceStable(list, func(i, j int) bool {
+			if list[i].ValidFrom != list[j].ValidFrom {
+				return list[i].ValidFrom > list[j].ValidFrom
+			}
+			return list[i].ID > list[j].ID
+		})
+	}
+	byValidFromDesc(active)
+	byValidFromDesc(ended)
+	return active, ended
 }
 
 // DeleteFareEvidence は、運賃区間情報を削除します。

@@ -1,5 +1,5 @@
 {
-  description = "commute2invoice - podman で起動する開発/実行環境";
+  description = "commute2invoice - podman で起動する開発/実行環境と、デプロイ用NixOSモジュール";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -7,7 +7,34 @@
   };
 
   outputs = { self, nixpkgs, flake-utils }:
-    flake-utils.lib.eachDefaultSystem (system:
+    let
+      lib = nixpkgs.lib;
+
+      # このflake自身のソースツリーから、イメージのビルドに必要なもの(Dockerfile・go.mod・
+      # go.sum・src/)だけを取り出したストアパス。README・docs等の変更でパスが変わらないよう
+      # 絞り込んでいる(パスが変わるとNixOS側でイメージの再ビルドとコンテナの再起動が走る)。
+      commute2invoiceSrc = builtins.path {
+        name = "commute2invoice-src";
+        path = self;
+        filter =
+          path: type:
+          let
+            rel = lib.removePrefix (toString self + "/") (toString path);
+          in
+          rel == "Dockerfile"
+          || rel == "go.mod"
+          || rel == "go.sum"
+          || rel == "src"
+          || lib.hasPrefix "src/" rel;
+      };
+    in
+    {
+      # NixOS-Server-config から flake input として取り込んで使う
+      # (inputs.commute2invoice.nixosModules.commute2invoice)。
+      nixosModules.commute2invoice = import ./nixos-module.nix { inherit commute2invoiceSrc; };
+      nixosModules.default = self.nixosModules.commute2invoice;
+    }
+    // flake-utils.lib.eachDefaultSystem (system:
       let
         pkgs = import nixpkgs { inherit system; };
 
@@ -66,6 +93,14 @@
         };
       in
       {
+        # イメージのビルドコンテキスト(Dockerfile・go.mod・go.sum・src/)を参照するためのパッケージ。
+        packages = {
+          commute2invoice-src = pkgs.runCommand "commute2invoice-src" { } ''
+            cp -r ${commute2invoiceSrc} $out
+          '';
+          default = self.packages.${system}.commute2invoice-src;
+        };
+
         devShells.default = pkgs.mkShell {
           packages = [
             pkgs.podman

@@ -14,6 +14,17 @@ import (
 
 const maxInvoiceUploadBytes = 50 << 20
 
+// defaultBillingTarget は、請求書プレビューで精算先が未指定の場合に用いる精算先です。
+const defaultBillingTarget = "客先"
+
+// billingTargetOrDefault は、精算先が未指定（空文字）の場合にデフォルトの精算先を返します。
+func billingTargetOrDefault(billingTarget string) string {
+	if billingTarget == "" {
+		return defaultBillingTarget
+	}
+	return billingTarget
+}
+
 // InvoiceHandler は、請求書に関する HTTP エンドポイントを処理します。
 type InvoiceHandler struct {
 	service *service.InvoiceService
@@ -29,11 +40,11 @@ func NewInvoiceHandler(svc *service.InvoiceService) *InvoiceHandler {
 func (h *InvoiceHandler) GetInvoicePreview(c *gin.Context) {
 	yearStr := c.Query("year")
 	monthStr := c.Query("month")
-	billingTarget := c.Query("billing_target")
+	billingTarget := billingTargetOrDefault(c.Query("billing_target"))
 
-	if yearStr == "" || monthStr == "" || billingTarget == "" {
+	if yearStr == "" || monthStr == "" {
 		c.JSON(http.StatusBadRequest, models.ErrorResponse{
-			Error: "year, month, billing_target query parameters are required",
+			Error: "year, month query parameters are required",
 			Code:  "MISSING_PARAM",
 		})
 		return
