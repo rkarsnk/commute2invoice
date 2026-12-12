@@ -681,15 +681,28 @@
       }
     }
 
+    // 運賃区間一覧のカテゴリ開閉状態（再描画しても閉じたり開いたりしないよう保持する）
+    const fareGroupOpenState = {};
+
     async function loadFareEvidences() {
       const list = document.getElementById('fare-list');
       list.innerHTML = '<p class="text-gray-500">登録済み運賃区間を読み込み中です...</p>';
       try {
         const response = await apiFetch('/fare-evidences');
-        const { fare_evidences: fareData } = await response.json();
-        const fares = Array.isArray(fareData) ? fareData : [];
-        list.innerHTML = fares.length
-          ? fares.map((fare) => `<div class="rounded border border-gray-200 p-3"><div class="flex items-center justify-between gap-3"><div><p class="font-medium">${fare.label}</p><p class="text-sm text-gray-600">${fare.companyText}: ${fare.fromText} - ${fare.toText} / 片道 ${fare.fareOneway.toLocaleString()}円</p><p class="text-sm text-gray-500">有効期間: ${fare.validFrom} - ${fare.validUntil || '終了日なし'}</p></div><button type="button" class="rounded bg-red-600 px-3 py-1 text-sm text-white hover:bg-red-700" onclick="deleteFareEvidence(${fare.id})">削除</button></div><form class="mt-3 flex items-end gap-2 border-t pt-3" onsubmit="updateFareValidity(event, ${fare.id})"><label class="block text-sm font-medium text-gray-700">有効終了日<input name="validUntil" type="date" value="${fare.validUntil || ''}" class="mt-1 block rounded border p-2"></label><button type="submit" class="rounded bg-gray-600 px-3 py-2 text-sm text-white hover:bg-gray-700">終了日を更新</button><span class="pb-2 text-xs text-gray-500">空欄で終了日を解除</span></form></div>`).join('')
+        const {
+          active_fare_evidences: activeData,
+          ended_fare_evidences: endedData,
+          today,
+        } = await response.json();
+        const activeFares = Array.isArray(activeData) ? activeData : [];
+        const endedFares = Array.isArray(endedData) ? endedData : [];
+        const renderFare = (fare) => `<div class="rounded border border-gray-200 p-3"><div class="flex items-center justify-between gap-3"><div><p class="font-medium">${fare.label}</p><p class="text-sm text-gray-600">${fare.companyText}: ${fare.fromText} - ${fare.toText} / 片道 ${fare.fareOneway.toLocaleString()}円</p><p class="text-sm text-gray-500">有効期間: ${fare.validFrom} - ${fare.validUntil || '終了日なし'}</p></div><button type="button" class="rounded bg-red-600 px-3 py-1 text-sm text-white hover:bg-red-700" onclick="deleteFareEvidence(${fare.id})">削除</button></div><form class="mt-3 flex items-end gap-2 border-t pt-3" onsubmit="updateFareValidity(event, ${fare.id})"><label class="block text-sm font-medium text-gray-700">有効終了日<input name="validUntil" type="date" value="${fare.validUntil || ''}" class="mt-1 block rounded border p-2"></label><button type="submit" class="rounded bg-gray-600 px-3 py-2 text-sm text-white hover:bg-gray-700">終了日を更新</button><span class="pb-2 text-xs text-gray-500">空欄で終了日を解除</span></form></div>`;
+        // 初期状態は「有効」を開き「終了」を折り畳む。再読み込み時はユーザーの開閉状態を引き継ぐ。
+        const isOpen = (group, defaultOpen) => fareGroupOpenState[group] ?? defaultOpen;
+        const renderGroup = ({ group, title, note, fares, open, emptyMessage }) => `<details class="rounded border border-gray-200" data-fare-group="${group}" ${open ? 'open' : ''} ontoggle="fareGroupOpenState['${group}'] = this.open"><summary class="cursor-pointer select-none bg-gray-50 px-3 py-2 font-medium">${title}（${fares.length}件）${note ? `<span class="ml-2 text-xs font-normal text-gray-500">${note}</span>` : ''}</summary><div class="space-y-2 p-3">${fares.length ? fares.map(renderFare).join('') : `<p class="text-gray-500">${emptyMessage}</p>`}</div></details>`;
+        list.innerHTML = activeFares.length || endedFares.length
+          ? renderGroup({ group: 'active', title: '有効', note: '', fares: activeFares, open: isOpen('active', true), emptyMessage: '有効な運賃区間はありません。' }) +
+            renderGroup({ group: 'ended', title: '終了', note: `有効終了日が ${escapeHTML(today)} より前の区間`, fares: endedFares, open: isOpen('ended', false), emptyMessage: '終了した運賃区間はありません。' })
           : '<p class="text-gray-500">登録済みの運賃区間はありません。</p>';
       } catch (error) {
         list.innerHTML = `<p class="text-red-600">${showError(error)}</p>`;
